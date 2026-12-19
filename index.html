@@ -1,13 +1,201 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Clover Grove Lite</title>
-    <script type="module" crossorigin src="/assets/index-CTPLK_fr.js"></script>
-  </head>
-  <body>
-    <div id="root"></div>
-  </body>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Clover Grove – UPC Generator</title>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { max-width: 900px; margin: 0 auto; padding: 1rem; background: #f8fafc; color: #1e293b; }
+    h1 { color: #059669; }
+    .card { background: white; border-radius: 12px; padding: 1.25rem; margin: 1rem 0; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+    button, .btn { background: #059669; color: white; border: none; padding: 0.75rem 1.25rem; border-radius: 8px; font-size: 1rem; cursor: pointer; width: 100%; margin: 0.5rem 0; }
+    button:hover { background: #047857; }
+    button:disabled { background: #94a3b8; cursor: not-allowed; }
+    input, select { width: 100%; padding: 0.6rem; margin: 0.4rem 0; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; }
+    label { font-weight: 600; display: block; margin-top: 0.75rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { border: 1px solid #e2e8f0; padding: 0.4rem; text-align: left; }
+    th { background: #f1f5f9; }
+    .success { color: #059669; font-weight: 600; }
+    .error { color: #dc2626; }
+    .preview { max-height: 300px; overflow: auto; }
+    @media (max-width: 600px) { body { padding: 0.5rem; } }
+  </style>
+</head>
+<body>
+  <h1>🍀 Clover Grove</h1>
+  <p>Bulk UPC Generator for Clover POS — works in any browser, including your phone.</p>
+
+  <div class="card">
+    <label>Upload inventory (CSV or Excel)</label>
+    <input type="file" id="fileInput" accept=".csv,.xlsx,.xls">
+    <div id="status"></div>
+  </div>
+
+  <div class="card">
+    <label>UPC Prefix (default 2 = in-store)</label>
+    <input type="text" id="prefix" value="2" maxlength="1">
+    <label>Starting number</label>
+    <input type="number" id="start" value="0" min="0">
+    <button id="generateBtn" disabled>Generate UPCs & Download Clover File</button>
+  </div>
+
+  <div class="card" id="previewCard" style="display:none;">
+    <h3>Preview (first 10 rows)</h3>
+    <div class="preview" id="preview"></div>
+  </div>
+
+  <div class="card">
+    <h3>How it works</h3>
+    <ul>
+      <li>Upload a file with at least a <strong>Name</strong> column</li>
+      <li>Other columns (Price, SKU, Quantity, Categories, etc.) are mapped automatically</li>
+      <li>Generates unique 12-digit UPC-A codes with correct check digits</li>
+      <li>Downloads an .xlsx matching the official Clover Inventory Import template structure</li>
+    </ul>
+  </div>
+
+  <script>
+    const ITEMS_COLUMNS = [
+      "Clover ID","Name","Alternate Name","Description","Price","Price Type","Price Unit","Cost",
+      "Product Code","SKU","Quantity","Hidden?","Default tax rates?","Non-revenue item?",
+      "Cash discount?","Printer Labels","Modifier Groups","Categories","Tax Rates",
+      "Variant Attribute","Variant Option","Variant Attribute","Variant Option","Variant Attribute","Variant Option"
+    ];
+
+    const COLUMN_MAP = {
+      "name":"Name","item name":"Name","item":"Name",
+      "alternate name":"Alternate Name","alt name":"Alternate Name",
+      "description":"Description","desc":"Description",
+      "price":"Price","price type":"Price Type","price unit":"Price Unit",
+      "cost":"Cost","wholesale cost":"Cost",
+      "sku":"SKU","quantity":"Quantity","qty":"Quantity","stock quantity":"Quantity",
+      "hidden":"Hidden?","hidden?":"Hidden?",
+      "default tax rates":"Default tax rates?","default tax rates?":"Default tax rates?",
+      "non-revenue item":"Non-revenue item?","non-revenue item?":"Non-revenue item?",
+      "cash discount":"Cash discount?","cash discount?":"Cash discount?",
+      "printer labels":"Printer Labels","modifier groups":"Modifier Groups",
+      "categories":"Categories","category":"Categories","tax rates":"Tax Rates",
+      "variant attribute":"Variant Attribute","variant option":"Variant Option"
+    };
+
+    let inventory = [];
+
+    function calcCheckDigit(code11) {
+      let odd = 0, even = 0;
+      for (let i = 0; i < 11; i++) {
+        const d = parseInt(code11[i], 10);
+        if (i % 2 === 0) odd += d; else even += d;
+      }
+      const total = odd * 3 + even;
+      return String((10 - (total % 10)) % 10);
+    }
+
+    function generateUPC(prefix, start, used) {
+      prefix = String(prefix || "2").charAt(0);
+      for (let i = 0; i < 10000; i++) {
+        const body = String(start + i).padStart(10, "0").slice(-10);
+        const code11 = prefix + body;
+        const upc = code11 + calcCheckDigit(code11);
+        if (!used.has(upc)) {
+          used.add(upc);
+          return upc;
+        }
+      }
+      throw new Error("Could not generate unique UPC");
+    }
+
+    function normalizeRow(row) {
+      const out = {};
+      for (const [k, v] of Object.entries(row)) {
+        const key = String(k).trim().toLowerCase();
+        if (COLUMN_MAP[key]) out[COLUMN_MAP[key]] = v;
+      }
+      return out;
+    }
+
+    document.getElementById("fileInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const status = document.getElementById("status");
+      status.textContent = "Reading file…";
+      try {
+        const data = await file.arrayBuffer();
+        const wb = XLSX.read(data);
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(sheet);
+        inventory = rows.map(normalizeRow).filter(r => r.Name);
+        if (!inventory.length) throw new Error("No rows with a Name column found");
+        status.innerHTML = `<span class="success">Loaded ${inventory.length} items</span>`;
+        document.getElementById("generateBtn").disabled = false;
+        showPreview();
+      } catch (err) {
+        status.innerHTML = `<span class="error">Error: ${err.message}</span>`;
+        document.getElementById("generateBtn").disabled = true;
+      }
+    });
+
+    function showPreview() {
+      const card = document.getElementById("previewCard");
+      const div = document.getElementById("preview");
+      if (!inventory.length) { card.style.display = "none"; return; }
+      const cols = Object.keys(inventory[0]);
+      let html = "<table><tr>" + cols.map(c => `<th>${c}</th>`).join("") + "</tr>";
+      inventory.slice(0, 10).forEach(r => {
+        html += "<tr>" + cols.map(c => `<td>${r[c] ?? ""}</td>`).join("") + "</tr>";
+      });
+      html += "</table>";
+      div.innerHTML = html;
+      card.style.display = "block";
+    }
+
+    document.getElementById("generateBtn").addEventListener("click", () => {
+      if (!inventory.length) return;
+      const prefix = document.getElementById("prefix").value || "2";
+      const start = parseInt(document.getElementById("start").value, 10) || 0;
+      const used = new Set();
+
+      const itemsData = [ITEMS_COLUMNS];
+      inventory.forEach((row, idx) => {
+        const line = ITEMS_COLUMNS.map(col => {
+          if (col === "Clover ID") return "";
+          if (col === "Product Code") return generateUPC(prefix, start + idx, used);
+          return row[col] ?? "";
+        });
+        itemsData.push(line);
+      });
+
+      const wb = XLSX.utils.book_new();
+      const wsItems = XLSX.utils.aoa_to_sheet(itemsData);
+      XLSX.utils.book_append_sheet(wb, wsItems, "Items");
+
+      const other = [
+        ["Modifier Groups", ["Modifier Group ID","Modifier Group Name","Pop up Automatically?","Modifier","Price","Required Quantity","Max Quantity"]],
+        ["Categories", ["Category ID","Category Name","Subcategory Name","Item Sort Order"]],
+        ["Tax Rates", ["Tax Rate ID","Name","Tax Rate","Tax Amount","Default?"]]
+      ];
+      other.forEach(([name, headers]) => {
+        const ws = XLSX.utils.aoa_to_sheet([headers]);
+        XLSX.utils.book_append_sheet(wb, ws, name);
+      });
+
+      const instr = [
+        ["Clover Inventory Import/Export"],
+        ["Instructions: Complete each tab, then upload to your Clover dashboard. All items may be edited after upload."],
+        ["Glossary"],
+        ["Term","Description"],
+        ["Product code","The universal product code (UPC) for an item."],
+        ["Clover ID","Leave blank."],
+        ["Name","The name of an item."]
+      ];
+      const wsInstr = XLSX.utils.aoa_to_sheet(instr);
+      XLSX.utils.book_append_sheet(wb, wsInstr, "Instructions & Glossary");
+
+      XLSX.writeFile(wb, "Clover_Inventory_with_UPCs.xlsx");
+      document.getElementById("status").innerHTML = `<span class="success">Downloaded file with ${inventory.length} items</span>`;
+    });
+  </script>
+</body>
 </html>

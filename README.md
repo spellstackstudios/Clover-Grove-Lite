@@ -1,22 +1,19 @@
-# Clover Grove Lite
+# Clover Grove — Browser Version
 
-Static GitHub Pages version of Clover Grove.
+Pure client-side UPC generator. No server required.
 
-## Features (client-side, no server)
+**Live site:** https://spellstackstudios.github.io/Clover-Grove-Lite/
 
-- Live inventory editing with instant React updates
-- Upload CSV / Excel inventory
-- Generate unique UPC-A codes (prefix 2 default, correct check digit)
-- Label Studio: live barcode label previews (JsBarcode)
-- Download Excel matching Clover Inventory Import template structure
-- LocalStorage persistence — data survives refresh
+## Features
+- Upload CSV or Excel inventory
+- Generate unique 12-digit UPC-A codes (correct check digit)
+- Download .xlsx matching Clover Inventory Import template structure
+- Works on phone and desktop browsers
+- No login or backend needed
 
-## Deploy
-
-This repo is set up for GitHub Pages from the `main` branch root.
-
-Live site: https://spellstackstudios.github.io/Clover-Grove-Lite/
-
-Built with React + Vite. Source is in the original build; this repo contains the static `dist` output for Pages.
-
-Core UPC + label features ported from the full Clover Grove project.
+## How to use
+1. Open the live site
+2. Upload your inventory file (must have a Name column)
+3. Set prefix/start if desired
+4. Click Generate
+5. Download the Clover-ready file
